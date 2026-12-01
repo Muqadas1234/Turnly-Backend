@@ -310,6 +310,141 @@ const setupDatabase = async () => {
             END $$;
         `);
 
+        // ------------------------------------------------------------------
+        // v3 Manager Portal Redesign tables & columns (idempotent)
+        // ------------------------------------------------------------------
+        await pool.query(`
+            ALTER TABLE hospitals
+                ADD COLUMN IF NOT EXISTS emergency_phone VARCHAR(30),
+                ADD COLUMN IF NOT EXISTS facilities TEXT[] DEFAULT ARRAY[]::TEXT[],
+                ADD COLUMN IF NOT EXISTS description TEXT,
+                ADD COLUMN IF NOT EXISTS setup_completed BOOLEAN DEFAULT false;
+        `);
+
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS master_departments (
+                id                      SERIAL PRIMARY KEY,
+                name                    VARCHAR(100) UNIQUE NOT NULL,
+                icon_key                VARCHAR(50) DEFAULT 'general',
+                is_approved             BOOLEAN DEFAULT true,
+                requested_by_hospital_id INTEGER REFERENCES hospitals(id) ON DELETE SET NULL,
+                created_at              TIMESTAMP DEFAULT NOW()
+            );
+        `);
+
+        const seedMasterDepts = [
+            ['Cardiology', 'cardiology'],
+            ['Dermatology', 'dermatology'],
+            ['ENT (Ear, Nose & Throat)', 'ent'],
+            ['General Medicine', 'general'],
+            ['Gynecology & Obstetrics', 'gynecology'],
+            ['Neurology', 'neurology'],
+            ['Ophthalmology (Eye)', 'eye'],
+            ['Orthopedics', 'orthopedics'],
+            ['Pediatrics', 'pediatrics'],
+            ['Psychiatry', 'psychiatry'],
+            ['Pulmonology', 'pulmonology'],
+            ['Urology', 'urology'],
+            ['Dentistry', 'dental'],
+            ['Emergency / OPD', 'emergency'],
+            ['Radiology', 'radiology'],
+        ];
+        for (const [deptName, iconKey] of seedMasterDepts) {
+            await pool.query(
+                `INSERT INTO master_departments (name, icon_key, is_approved)
+                 VALUES ($1, $2, true)
+                 ON CONFLICT (name) DO NOTHING`,
+                [deptName, iconKey]
+            );
+        }
+
+        await pool.query(`
+            ALTER TABLE departments
+                ADD COLUMN IF NOT EXISTS master_department_id INTEGER REFERENCES master_departments(id) ON DELETE SET NULL,
+                ADD COLUMN IF NOT EXISTS approval_status VARCHAR(20) DEFAULT 'approved';
+        `);
+
+        await pool.query(`
+            ALTER TABLE doctors
+                ADD COLUMN IF NOT EXISTS gender VARCHAR(20) DEFAULT 'Male',
+                ADD COLUMN IF NOT EXISTS fee INTEGER DEFAULT 0,
+                ADD COLUMN IF NOT EXISTS pmdc_number VARCHAR(60),
+                ADD COLUMN IF NOT EXISTS about TEXT,
+                ADD COLUMN IF NOT EXISTS photo_base64 TEXT,
+                ADD COLUMN IF NOT EXISTS leave_status VARCHAR(20) DEFAULT 'available';
+        `);
+
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS doctor_schedules (
+                id                    SERIAL PRIMARY KEY,
+                doctor_id             INTEGER NOT NULL REFERENCES doctors(id) ON DELETE CASCADE,
+                day_of_week           VARCHAR(3) NOT NULL,
+                shift_index           INTEGER NOT NULL DEFAULT 1,
+                start_time            VARCHAR(5) NOT NULL,
+                end_time              VARCHAR(5) NOT NULL,
+                slot_minutes          INTEGER NOT NULL DEFAULT 10,
+                total_tokens          INTEGER NOT NULL DEFAULT 24,
+                walkin_reserve        INTEGER NOT NULL DEFAULT 0,
+                advance_booking_days  INTEGER NOT NULL DEFAULT 3,
+                is_active             BOOLEAN DEFAULT true,
+                created_at            TIMESTAMP DEFAULT NOW(),
+                updated_at            TIMESTAMP DEFAULT NOW()
+            );
+        `);
+
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS doctor_leaves (
+                id          SERIAL PRIMARY KEY,
+                doctor_id   INTEGER NOT NULL REFERENCES doctors(id) ON DELETE CASCADE,
+                hospital_id INTEGER NOT NULL REFERENCES hospitals(id) ON DELETE CASCADE,
+                leave_date  DATE NOT NULL,
+                reason      TEXT,
+                created_at  TIMESTAMP DEFAULT NOW(),
+                UNIQUE (doctor_id, leave_date)
+            );
+        `);
+
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS hospital_holidays (
+                id           SERIAL PRIMARY KEY,
+                hospital_id  INTEGER NOT NULL REFERENCES hospitals(id) ON DELETE CASCADE,
+                holiday_date DATE NOT NULL,
+                title        VARCHAR(120),
+                created_at   TIMESTAMP DEFAULT NOW(),
+                UNIQUE (hospital_id, holiday_date)
+            );
+        `);
+
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS token_settings (
+                hospital_id           INTEGER PRIMARY KEY REFERENCES hospitals(id) ON DELETE CASCADE,
+                booking_enabled       BOOLEAN DEFAULT true,
+                allow_patient_cancel  BOOLEAN DEFAULT true,
+                cancel_cutoff_minutes INTEGER DEFAULT 60,
+                payment_mode          VARCHAR(30) DEFAULT 'pay_at_hospital',
+                language              VARCHAR(10) DEFAULT 'en',
+                updated_at            TIMESTAMP DEFAULT NOW()
+            );
+        `);
+
+        await pool.query(`CREATE INDEX IF NOT EXISTS doctor_schedules_doc_idx ON doctor_schedules (doctor_id)`);
+        await pool.query(`CREATE INDEX IF NOT EXISTS doctor_leaves_doc_date_idx ON doctor_leaves (doctor_id, leave_date)`);
+        await pool.query(`CREATE INDEX IF NOT EXISTS hospital_holidays_hosp_date_idx ON hospital_holidays (hospital_id, holiday_date)`);
+
+        // Backfill existing doctors' schedules & default fee once if they have no doctor_schedules rows yet
+        await pool.query(`
+            UPDATE doctors SET fee = 500 WHERE COALESCE(fee, 0) = 0 AND schedule_from IS NOT NULL;
+        `);
+        await pool.query(`
+            INSERT INTO doctor_schedules (doctor_id, day_of_week, shift_index, start_time, end_time, slot_minutes, total_tokens, walkin_reserve, advance_booking_days)
+            SELECT d.id, day_val, 1, COALESCE(d.schedule_from, '09:00'), COALESCE(d.schedule_to, '17:00'),
+                   GREATEST(5, COALESCE(ROUND(d.avg_consult_minutes)::int, 10)),
+                   COALESCE(d.daily_token_limit, 40), 0, 7
+              FROM doctors d
+              CROSS JOIN LATERAL unnest(COALESCE(d.schedule_days, ARRAY['Mon','Tue','Wed','Thu','Fri','Sat'])) AS day_val
+             WHERE NOT EXISTS (SELECT 1 FROM doctor_schedules ds WHERE ds.doctor_id = d.id);
+        `);
+
         console.log('Database tables ready');
         process.exit(0);
     } catch (error) {

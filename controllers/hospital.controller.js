@@ -429,24 +429,45 @@ const updateMyHospital = async (req, res) => {
             });
         }
 
+        const logoBuffer = b.logo_base64 ? Buffer.from(b.logo_base64, 'base64') : null;
+        const facilitiesArr = Array.isArray(b.facilities)
+            ? b.facilities.map((x) => String(x).trim()).filter(Boolean)
+            : null;
+
         const result = await pool.query(
             `UPDATE hospitals SET
-                phone = COALESCE($1, phone),
-                email = COALESCE($2, email),
-                address = COALESCE($3, address),
-                opd_timings = COALESCE($4, opd_timings),
-                logo_url = COALESCE($5, logo_url),
-                latitude = COALESCE($6, latitude),
-                longitude = COALESCE($7, longitude),
+                name = COALESCE($1, name),
+                city = COALESCE($2, city),
+                phone = COALESCE($3, phone),
+                emergency_phone = COALESCE($4, emergency_phone),
+                email = COALESCE($5, email),
+                address = COALESCE($6, address),
+                opd_timings = COALESCE($7, opd_timings),
+                logo_url = COALESCE($8, logo_url),
+                logo_data = COALESCE($9, logo_data),
+                logo_name = COALESCE($10, logo_name),
+                facilities = COALESCE($11::text[], facilities),
+                description = COALESCE($12, description),
+                setup_completed = COALESCE($13, setup_completed),
+                latitude = COALESCE($14, latitude),
+                longitude = COALESCE($15, longitude),
                 updated_at = NOW()
-             WHERE id = $8
+             WHERE id = $16
              RETURNING *`,
             [
+                b.name ? String(b.name).trim() : null,
+                b.city ? String(b.city).trim() : null,
                 b.phone ?? null,
+                b.emergency_phone ?? null,
                 b.email ?? null,
                 b.address ?? null,
                 b.opd_timings ?? null,
                 b.logo_url ?? null,
+                logoBuffer,
+                b.logo_name ?? null,
+                facilitiesArr,
+                b.description ?? null,
+                b.setup_completed !== undefined ? Boolean(b.setup_completed) : null,
                 lat,
                 lng,
                 req.hospital.id,

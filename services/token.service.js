@@ -38,13 +38,55 @@ async function bookToken(userId, { doctor_id, date, family_member_id, priority_c
                LEFT JOIN departments dep ON dep.id = d.department_id
               WHERE d.id = $1`, [doctor_id]);
         const d = dq.rows[0];
-        if (!d || d.is_available === false || d.dep_active === false) throw new AppError(404, 'Doctor not found or unavailable');
+        if (!d || d.is_available === false || d.dep_active === false || d.leave_status === 'on_leave') {
+            throw new AppError(404, 'Doctor not found or unavailable');
+        }
         if (d.hospital_status !== 'approved') throw new AppError(409, 'This hospital is not accepting tokens right now', 'HOSPITAL_UNAVAILABLE');
 
-        const days = d.schedule_days || [];
-        if (!days.includes(weekday(day))) throw new AppError(409, `${d.name} does not see patients on ${weekday(day)}`, 'DOCTOR_NOT_AVAILABLE');
-        if (day === today && d.schedule_to && nowMinutes() >= parseHM(d.schedule_to)) {
-            throw new AppError(409, `${d.name}'s OPD has ended for today`, 'OPD_CLOSED');
+        // Hospital token_settings gate (booking ON/OFF)
+        const ts = await c.query('SELECT * FROM token_settings WHERE hospital_id = $1', [d.hospital_id]);
+        if (ts.rows[0] && ts.rows[0].booking_enabled === false) {
+            throw new AppError(409, 'Online token booking is currently paused by this hospital', 'BOOKING_PAUSED');
+        }
+
+        // Hospital holiday block
+        const hol = await c.query(
+            'SELECT title FROM hospital_holidays WHERE hospital_id = $1 AND holiday_date = $2::date LIMIT 1',
+            [d.hospital_id, day]
+        );
+        if (hol.rows[0]) {
+            throw new AppError(409, `Hospital is closed on ${day} (${hol.rows[0].title || 'Holiday'})`, 'HOSPITAL_HOLIDAY');
+        }
+
+        // Doctor leave date block
+        const dl = await c.query(
+            'SELECT reason FROM doctor_leaves WHERE doctor_id = $1 AND leave_date = $2::date LIMIT 1',
+            [d.id, day]
+        );
+        if (dl.rows[0]) {
+            throw new AppError(409, `${d.name} is on leave on ${day}`, 'DOCTOR_ON_LEAVE');
+        }
+
+        // Check doctor_schedules (or fallback to schedule_days)
+        const ds = await c.query(
+            `SELECT * FROM doctor_schedules WHERE doctor_id = $1 AND day_of_week = $2 AND is_active = true ORDER BY shift_index ASC`,
+            [d.id, weekday(day)]
+        );
+        if (ds.rows.length > 0) {
+            const maxAdv = Math.max(...ds.rows.map((x) => x.advance_booking_days || 7));
+            if (diffDays(day, today) > maxAdv) {
+                throw new AppError(400, `You can book up to ${maxAdv} days in advance for ${d.name}`);
+            }
+            const latestShiftEnd = ds.rows.reduce((m, x) => (x.end_time > m ? x.end_time : m), ds.rows[0].end_time);
+            if (day === today && nowMinutes() >= parseHM(latestShiftEnd)) {
+                throw new AppError(409, `${d.name}'s OPD has ended for today`, 'OPD_CLOSED');
+            }
+        } else {
+            const days = d.schedule_days || [];
+            if (!days.includes(weekday(day))) throw new AppError(409, `${d.name} does not see patients on ${weekday(day)}`, 'DOCTOR_NOT_AVAILABLE');
+            if (day === today && d.schedule_to && nowMinutes() >= parseHM(d.schedule_to)) {
+                throw new AppError(409, `${d.name}'s OPD has ended for today`, 'OPD_CLOSED');
+            }
         }
 
         // Department-wide daily limit (from the Departments screen)

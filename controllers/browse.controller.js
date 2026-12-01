@@ -85,16 +85,25 @@ const listHospitalDoctors = async (req, res) => {
     if (req.query.search) { params.push(`%${req.query.search}%`); extra += ` AND (d.name ILIKE $${params.length} OR d.specialization ILIKE $${params.length})`; }
 
     const { rows } = await pool.query(
-        `SELECT d.id, d.hospital_id, d.department_id, dep.name AS department_name, d.name, d.specialization, d.qualification,
-                d.experience_years, d.photo_url, d.avg_consult_minutes, d.schedule_days, d.schedule_from, d.schedule_to,
-                d.is_available,
+        `SELECT d.id, d.hospital_id, d.department_id, dep.name AS department_name, d.name, d.gender, d.specialization, d.qualification,
+                d.experience_years, d.fee, d.pmdc_number, d.about, d.photo_url, d.photo_base64,
+                d.avg_consult_minutes, d.schedule_days, d.schedule_from, d.schedule_to,
+                d.is_available, d.leave_status,
                 COALESCE(d.availability_hours, array_to_string(d.schedule_days, ', ') || ' · ' || d.schedule_from || ' - ' || d.schedule_to, 'Mon-Sat · 09:00 - 17:00') AS availability_hours,
                 d.room, d.daily_token_limit, COALESCE(c.last_number, 0)::int AS tokens_issued,
                 GREATEST(d.daily_token_limit - COALESCE(c.last_number, 0), 0)::int AS tokens_left, $2::date::text AS availability_date
            FROM doctors d
            LEFT JOIN departments dep ON dep.id = d.department_id
            LEFT JOIN token_counters c ON c.doctor_id = d.id AND c.counter_date = $2::date
-          WHERE d.hospital_id = $1 AND d.is_available AND COALESCE(dep.is_active, true) ${extra}
+          WHERE d.hospital_id = $1
+            AND d.is_available
+            AND COALESCE(d.leave_status, 'available') = 'available'
+            AND d.department_id IS NOT NULL
+            AND COALESCE(d.fee, 0) > 0
+            AND COALESCE(dep.is_active, true)
+            AND COALESCE(dep.approval_status, 'approved') = 'approved'
+            AND EXISTS (SELECT 1 FROM doctor_schedules ds WHERE ds.doctor_id = d.id AND ds.is_active = true)
+            ${extra}
           ORDER BY d.name`, params);
     res.json({ success: true, doctors: rows });
 };
