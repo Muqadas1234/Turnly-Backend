@@ -10,15 +10,19 @@ const DEFAULT_AVG = () => Number(process.env.DEFAULT_CONSULT_MINUTES) || 10;
 
 // A token row joined with doctor / hospital / department names (used in API responses + notification text)
 const TOKEN_JOIN = `
-    SELECT t.*, d.name AS doctor_name, d.room, d.qualification, d.specialization,
+    SELECT t.*, d.name AS doctor_name, d.room, d.qualification, d.specialization, COALESCE(d.fee, 0)::int AS fee,
            COALESCE(d.schedule_from || ' - ' || d.schedule_to, '09:00 - 17:00') AS availability_hours,
-           h.name AS hospital_name, dep.name AS department_name,
-           u.phone AS account_phone
+           h.name AS hospital_name, h.address AS hospital_address, h.city AS hospital_city,
+           dep.name AS department_name,
+           u.phone AS account_phone,
+           COALESCE(ts.payment_mode, 'pay_at_hospital') AS payment_mode,
+           (SELECT s.token_number FROM tokens s WHERE s.doctor_id = t.doctor_id AND s.booking_date = t.booking_date AND s.status = 'serving' ORDER BY s.called_at DESC NULLS LAST LIMIT 1) AS now_serving
       FROM tokens t
       JOIN doctors d ON d.id = t.doctor_id
       JOIN hospitals h ON h.id = t.hospital_id
       LEFT JOIN departments dep ON dep.id = t.department_id
-      LEFT JOIN users u ON u.id = t.patient_id`;
+      LEFT JOIN users u ON u.id = t.patient_id
+      LEFT JOIN token_settings ts ON ts.hospital_id = h.id`;
 
 async function getToken(id, db = pool) {
     const { rows } = await db.query(`${TOKEN_JOIN} WHERE t.id = $1`, [id]);

@@ -210,6 +210,7 @@ const setupDatabase = async () => {
                 ADD COLUMN IF NOT EXISTS family_member_id INTEGER REFERENCES family_members(id) ON DELETE SET NULL,
                 ADD COLUMN IF NOT EXISTS patient_age INTEGER,
                 ADD COLUMN IF NOT EXISTS patient_phone VARCHAR(40),
+                ADD COLUMN IF NOT EXISTS patient_gender VARCHAR(20),
                 ADD COLUMN IF NOT EXISTS relation VARCHAR(50) DEFAULT 'self',
                 ADD COLUMN IF NOT EXISTS priority SMALLINT DEFAULT 0,
                 ADD COLUMN IF NOT EXISTS priority_category VARCHAR(20),

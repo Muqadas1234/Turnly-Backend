@@ -17,12 +17,13 @@ const BOOKABLE_DOCTOR_FILTER = `
     AND EXISTS (SELECT 1 FROM doctor_schedules ds WHERE ds.doctor_id = d.id AND ds.is_active = true)
 `;
 
-// GET /api/hospitals?search=&city=&lat=&lng=&page=&limit=
+// GET /api/hospitals?search=&city=&department=&lat=&lng=&page=&limit=
 const listHospitals = async (req, res) => {
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 20));
     const search = (req.query.search || '').trim();
     const city = (req.query.city || '').trim();
+    const department = (req.query.department || '').trim();
     const lat = parseFloat(req.query.lat);
     const lng = parseFloat(req.query.lng);
 
@@ -54,6 +55,17 @@ const listHospitals = async (req, res) => {
         params.push(city);
         where.push(`LOWER(h.city) = LOWER($${params.length})`);
     }
+    if (department) {
+        params.push(`%${department}%`);
+        const p = `$${params.length}`;
+        where.push(`EXISTS (
+            SELECT 1 FROM departments dep
+             WHERE dep.hospital_id = h.id
+               AND dep.is_active
+               AND COALESCE(dep.approval_status, 'approved') = 'approved'
+               AND dep.name ILIKE ${p}
+        )`);
+    }
 
     let distance = 'NULL::float8';
     let order = 'h.name';
@@ -76,6 +88,14 @@ const listHospitals = async (req, res) => {
                     AND ${BOOKABLE_DOCTOR_FILTER}
                     AND COALESCE(dep.is_active, true)
                     AND COALESCE(dep.approval_status, 'approved') = 'approved') AS doctor_count,
+                COALESCE((
+                    SELECT MIN(d.fee)::int FROM doctors d
+                     LEFT JOIN departments dep ON dep.id = d.department_id
+                     WHERE d.hospital_id = h.id
+                       AND ${BOOKABLE_DOCTOR_FILTER}
+                       AND COALESCE(dep.is_active, true)
+                       AND COALESCE(dep.approval_status, 'approved') = 'approved'
+                ), 0) AS min_fee,
                 COALESCE((
                     SELECT ARRAY(
                         SELECT dep.name FROM departments dep
@@ -105,9 +125,17 @@ const listHospitals = async (req, res) => {
 // GET /api/hospitals/cities
 const listCities = async (req, res) => {
     const { rows } = await pool.query(
-        `SELECT DISTINCT city FROM hospitals WHERE status = 'approved' AND city IS NOT NULL AND city <> '' ORDER BY city`
+        `SELECT TRIM(city) AS city, COUNT(*)::int AS hospital_count
+           FROM hospitals
+          WHERE status = 'approved' AND city IS NOT NULL AND TRIM(city) <> ''
+          GROUP BY TRIM(city)
+          ORDER BY TRIM(city)`
     );
-    res.json({ success: true, cities: rows.map((r) => r.city) });
+    res.json({
+        success: true,
+        cities: rows.map((r) => r.city),
+        city_counts: rows,
+    });
 };
 
 async function visibleHospital(req) {

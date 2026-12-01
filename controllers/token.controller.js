@@ -1,7 +1,7 @@
 const { AppError, needId } = require('../utils/http');
 const tokens = require('../services/token.service');
 
-// POST /api/tokens   { doctor_id, date?, family_member_id?, patient_name?, patient_age?, patient_phone?, priority_category?, notes? }
+// POST /api/tokens   { doctor_id, date?, family_member_id?, patient_name?, patient_age?, patient_phone?, patient_gender?, priority_category?, notes? }
 const book = async (req, res) => {
     const b = req.body || {};
     const doctorId = needId(b.doctor_id, 'doctor_id');
@@ -13,6 +13,7 @@ const book = async (req, res) => {
         patient_name: b.patient_name,
         patient_age: b.patient_age,
         patient_phone: b.patient_phone,
+        patient_gender: b.patient_gender,
         priority_category: b.priority_category,
         notes: b.notes,
     });
