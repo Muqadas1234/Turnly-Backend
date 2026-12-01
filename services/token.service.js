@@ -16,7 +16,7 @@ const MAX_ADVANCE_DAYS = () => Number(process.env.MAX_ADVANCE_BOOKING_DAYS) || 7
  *     (two patients booking in the same millisecond can never get the same number)
  *  3. a partial unique index stops the same person holding two live tokens with one doctor on one day
  */
-async function bookToken(userId, { doctor_id, date, family_member_id, priority_category, notes }) {
+async function bookToken(userId, { doctor_id, date, family_member_id, patient_name, patient_age, patient_phone, priority_category, notes }) {
     const today = todayStr();
     const day = date || today;
     if (!isDateStr(day)) throw new AppError(400, 'Invalid date, use YYYY-MM-DD');
@@ -99,7 +99,11 @@ async function bookToken(userId, { doctor_id, date, family_member_id, priority_c
         }
 
         // Who is the token for?
-        let patientName = user.name, patientAge = null, relation = 'self', familyId = null;
+        const parsedAge = patient_age != null && `${patient_age}`.trim() !== '' ? parseInt(patient_age, 10) : null;
+        let patientName = (patient_name && String(patient_name).trim()) || user.name;
+        let patientAge = Number.isFinite(parsedAge) && parsedAge > 0 ? parsedAge : null;
+        const patientPhone = (patient_phone && String(patient_phone).trim()) || null;
+        let relation = 'self', familyId = null;
         if (family_member_id) {
             const f = await c.query('SELECT * FROM family_members WHERE id = $1 AND user_id = $2', [family_member_id, userId]);
             if (!f.rows[0]) throw new AppError(404, 'Family member not found');
@@ -117,10 +121,10 @@ async function bookToken(userId, { doctor_id, date, family_member_id, priority_c
 
         try {
             const ins = await c.query(
-                `INSERT INTO tokens (token_number, patient_id, doctor_id, hospital_id, department_id, patient_name, patient_age, relation,
+                `INSERT INTO tokens (token_number, patient_id, doctor_id, hospital_id, department_id, patient_name, patient_age, patient_phone, relation,
                                      family_member_id, booking_date, priority_category, priority_status, notes)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
-                [num.rows[0].last_number, userId, d.id, d.hospital_id, d.department_id, patientName, patientAge, relation,
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+                [num.rows[0].last_number, userId, d.id, d.hospital_id, d.department_id, patientName, patientAge, patientPhone, relation,
                  familyId, day, priority_category || null, priority_category ? 'requested' : 'none', notes || null]);
             return ins.rows[0].id;
         } catch (err) {

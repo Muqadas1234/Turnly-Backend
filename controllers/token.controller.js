@@ -1,13 +1,20 @@
 const { AppError, needId } = require('../utils/http');
 const tokens = require('../services/token.service');
 
-// POST /api/tokens   { doctor_id, date?, family_member_id?, priority_category?, notes? }
+// POST /api/tokens   { doctor_id, date?, family_member_id?, patient_name?, patient_age?, patient_phone?, priority_category?, notes? }
 const book = async (req, res) => {
     const b = req.body || {};
     const doctorId = needId(b.doctor_id, 'doctor_id');
     const familyId = b.family_member_id != null ? needId(b.family_member_id, 'family_member_id') : null;
     const token = await tokens.bookToken(req.userId, {
-        doctor_id: doctorId, date: b.date, family_member_id: familyId, priority_category: b.priority_category, notes: b.notes,
+        doctor_id: doctorId,
+        date: b.date,
+        family_member_id: familyId,
+        patient_name: b.patient_name,
+        patient_age: b.patient_age,
+        patient_phone: b.patient_phone,
+        priority_category: b.priority_category,
+        notes: b.notes,
     });
     res.status(201).json({ success: true, message: 'Token booked successfully', token });
 };
