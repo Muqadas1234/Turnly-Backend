@@ -11,7 +11,7 @@ async function managerStats(hospitalId, date) {
            FROM tokens WHERE hospital_id = $1 AND booking_date = $2 AND status = 'done' AND started_at IS NOT NULL`, [hospitalId, date]);
 
     const doctors = await pool.query(
-        `SELECT d.id, d.name, d.room, d.daily_token_limit, d.qualification, d.specialization,
+        `SELECT d.id, d.name, d.room, d.daily_token_limit, d.qualification, d.specialization, d.is_available,
                 COALESCE(d.schedule_from || ' - ' || d.schedule_to, '09:00 - 17:00') AS availability_hours,
                 dep.name AS department_name,
                 COALESCE(c.last_number, 0)::int AS issued,
@@ -28,7 +28,17 @@ async function managerStats(hospitalId, date) {
            FROM doctors d
            LEFT JOIN departments dep ON dep.id = d.department_id
            LEFT JOIN token_counters c ON c.doctor_id = d.id AND c.counter_date = $2
-          WHERE d.hospital_id = $1 AND d.is_available
+          WHERE d.hospital_id = $1
+            AND (
+                d.is_available = true
+                OR EXISTS (
+                    SELECT 1
+                      FROM tokens booked
+                     WHERE booked.doctor_id = d.id
+                       AND booked.hospital_id = $1
+                       AND booked.booking_date = $2
+                )
+            )
           ORDER BY dep.name, d.name`, [hospitalId, date]);
 
     // All tokens for this hospital on this date
