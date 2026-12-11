@@ -67,8 +67,8 @@ const createReceptionist = async (req, res) => {
     const hash = await bcrypt.hash(password, 10);
     const created = await tx(async (c) => {
         const { rows } = await c.query(
-            `INSERT INTO users (name, email, phone, password_hash, role, hospital_id, is_active)
-             VALUES ($1, $2, $3, $4, 'receptionist', $5, TRUE)
+            `INSERT INTO users (name, email, phone, password_hash, role, hospital_id, is_active, is_verified)
+             VALUES ($1, $2, $3, $4, 'receptionist', $5, TRUE, TRUE)
              RETURNING id, name, email, phone, role, hospital_id, is_active, created_at`,
             [name, email, phone, hash, hospitalId]
         );
