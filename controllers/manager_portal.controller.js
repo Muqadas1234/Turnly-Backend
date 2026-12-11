@@ -119,10 +119,10 @@ const saveDoctorLeaves = async (req, res) => {
     if (saved.length > 0) {
         const leaveDates = saved.map((s) => s.leave_date);
         const { rows: affected } = await pool.query(
-            `SELECT t.id, t.patient_id, t.token_number, t.token_date::text AS token_date, d.name AS doctor_name
+            `SELECT t.id, t.patient_id, t.token_number, t.booking_date::text AS token_date, d.name AS doctor_name
              FROM tokens t
              JOIN doctors d ON d.id = t.doctor_id
-             WHERE t.doctor_id = $1 AND t.token_date = ANY($2::date[]) AND t.status = 'waiting'`,
+             WHERE t.doctor_id = $1 AND t.booking_date = ANY($2::date[]) AND t.status = 'waiting'`,
             [doctorId, leaveDates]
         );
         for (const t of affected) {
@@ -178,10 +178,10 @@ const addHospitalHolidays = async (req, res) => {
     if (inserted.length > 0) {
         const holidayDates = inserted.map((h) => h.holiday_date);
         const { rows: affected } = await pool.query(
-            `SELECT t.id, t.patient_id, t.token_number, t.token_date::text AS token_date, h.name AS hospital_name
+            `SELECT t.id, t.patient_id, t.token_number, t.booking_date::text AS token_date, h.name AS hospital_name
              FROM tokens t
              JOIN hospitals h ON h.id = t.hospital_id
-             WHERE t.hospital_id = $1 AND t.token_date = ANY($2::date[]) AND t.status = 'waiting'`,
+             WHERE t.hospital_id = $1 AND t.booking_date = ANY($2::date[]) AND t.status = 'waiting'`,
             [hospitalId, holidayDates]
         );
         for (const t of affected) {
