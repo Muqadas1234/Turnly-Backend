@@ -6,6 +6,7 @@ const { decodeManagerCnicImage } = require('../utils/manager-cnic');
 
 const HOSPITAL_RESPONSE_COLUMNS = `
     id, name, hospital_type, address, city, phone, email, opd_timings, logo_url,
+    facilities, description, setup_completed,
     status, manager_id, manager_name, manager_email, manager_phone, manager_designation,
     license_doc_name, license_doc_size, license_doc_url,
     certificate_doc_name, certificate_doc_size, certificate_doc_url,
