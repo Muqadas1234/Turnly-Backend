@@ -81,7 +81,10 @@ exports.getHospitalDetails = async (req, res) => {
         const { id } = req.params;
 
         const hospitalResult = await pool.query(
-            `SELECT * FROM hospitals WHERE id = $1 AND status = 'approved'`,
+            `SELECT id, name, hospital_type, address, city, phone, email, opd_timings,
+                    logo_url, status, emergency_phone, facilities, description,
+                    setup_completed, latitude, longitude, created_at, updated_at
+             FROM hospitals WHERE id = $1 AND status = 'approved'`,
             [id]
         );
 
@@ -102,13 +105,10 @@ exports.getHospitalDetails = async (req, res) => {
             [id]
         );
 
-        // Remove internal admin review note from public response
-        const { rejection_note: _rejectionNote, ...hospital } = hospitalResult.rows[0];
-
         return res.status(200).json({
             success: true,
             data: {
-                hospital,
+                hospital: hospitalResult.rows[0],
                 departments: departmentsResult.rows,
                 doctors: doctorsResult.rows
             }
@@ -186,7 +186,8 @@ exports.bookToken = async (req, res) => {
 
         // 1. Verify doctor exists and availability managed by hospital
         const doctorResult = await pool.query(
-            `SELECT id, hospital_id, department_id, name, specialization, is_available, availability_hours 
+            `SELECT id, hospital_id, department_id, name, specialization, is_available,
+                   COALESCE(array_to_string(schedule_days, ', ') || ' · ' || schedule_from || ' - ' || schedule_to, 'Mon-Sat · 09:00 - 17:00') AS availability_hours
              FROM doctors 
              WHERE id = $1`,
             [doctorId]
@@ -403,7 +404,9 @@ exports.getDoctorQueueStatus = async (req, res) => {
         }
 
         const doctorResult = await pool.query(
-            `SELECT id, name, specialization, is_available, availability_hours FROM doctors WHERE id = $1`,
+            `SELECT id, name, specialization, is_available,
+                    COALESCE(array_to_string(schedule_days, ', ') || ' · ' || schedule_from || ' - ' || schedule_to, 'Mon-Sat · 09:00 - 17:00') AS availability_hours
+               FROM doctors WHERE id = $1`,
             [id]
         );
 

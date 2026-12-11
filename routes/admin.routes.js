@@ -10,7 +10,9 @@ router.use(adminMiddleware);
 
 // Hospital management routes
 router.get('/hospitals', adminController.getHospitals);
+router.get('/hospitals/:id/manager-cnic/:side', adminController.getManagerCnicImage);
 router.get('/hospitals/:id', adminController.getHospitalById);
+router.get('/activity', adminController.getAuditLog);
 router.put('/hospitals/:id/approve', adminController.approveHospital);
 router.put('/hospitals/:id/reject', adminController.rejectHospital);
 router.put('/hospitals/:id/suspend', adminController.suspendHospital);

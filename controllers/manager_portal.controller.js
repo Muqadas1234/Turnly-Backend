@@ -2,6 +2,7 @@ const pool = require('../config/db');
 const { tx } = require('../utils/db');
 const { AppError, needId } = require('../utils/http');
 const { todayStr, isDateStr } = require('../utils/dates');
+const { notifyUser } = require('../services/notify');
 
 // GET /api/manager/summary
 const getDashboardSummary = async (req, res) => {
@@ -115,6 +116,25 @@ const saveDoctorLeaves = async (req, res) => {
         return inserted;
     });
 
+    if (saved.length > 0) {
+        const leaveDates = saved.map((s) => s.leave_date);
+        const { rows: affected } = await pool.query(
+            `SELECT t.id, t.patient_id, t.token_number, t.token_date::text AS token_date, d.name AS doctor_name
+             FROM tokens t
+             JOIN doctors d ON d.id = t.doctor_id
+             WHERE t.doctor_id = $1 AND t.token_date = ANY($2::date[]) AND t.status = 'waiting'`,
+            [doctorId, leaveDates]
+        );
+        for (const t of affected) {
+            await notifyUser(t.patient_id, {
+                type: 'doctor_leave',
+                title: 'Doctor on leave',
+                body: `Dr. ${t.doctor_name} is on leave on ${t.token_date}. Your token #${t.token_number} may be affected.`,
+                data: { token_id: t.id },
+            });
+        }
+    }
+
     res.json({ success: true, message: 'Doctor leave dates saved', doctor_leaves: saved });
 };
 
@@ -153,6 +173,25 @@ const addHospitalHolidays = async (req, res) => {
             [hospitalId, d, title]
         );
         inserted.push(r.rows[0]);
+    }
+
+    if (inserted.length > 0) {
+        const holidayDates = inserted.map((h) => h.holiday_date);
+        const { rows: affected } = await pool.query(
+            `SELECT t.id, t.patient_id, t.token_number, t.token_date::text AS token_date, h.name AS hospital_name
+             FROM tokens t
+             JOIN hospitals h ON h.id = t.hospital_id
+             WHERE t.hospital_id = $1 AND t.token_date = ANY($2::date[]) AND t.status = 'waiting'`,
+            [hospitalId, holidayDates]
+        );
+        for (const t of affected) {
+            await notifyUser(t.patient_id, {
+                type: 'hospital_holiday',
+                title,
+                body: `${t.hospital_name} is closed on ${t.token_date} (${title}). Please reschedule token #${t.token_number}.`,
+                data: { token_id: t.id },
+            });
+        }
     }
 
     res.status(201).json({ success: true, message: 'Hospital holiday(s) saved', hospital_holidays: inserted });

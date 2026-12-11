@@ -172,9 +172,14 @@ const getHospital = async (req, res) => {
     const holidays = holidaysRes.rows.map((r) => r.holiday_date.slice(0, 10));
 
     if (staff) {
+        const {
+            manager_cnic_front_data: _cnicFrontData,
+            manager_cnic_back_data: _cnicBackData,
+            ...hospital
+        } = hos;
         return res.json({
             success: true,
-            hospital: { ...hos, token_settings: tokenSettings, holidays },
+            hospital: { ...hospital, token_settings: tokenSettings, holidays },
         });
     }
     const { rows } = await pool.query(`SELECT ${PUBLIC_COLS} FROM hospitals h WHERE h.id = $1`, [hos.id]);
@@ -221,7 +226,7 @@ const listHospitalDoctors = async (req, res) => {
                 d.experience_years, d.fee, d.pmdc_number, d.about, d.photo_url, d.photo_base64,
                 d.avg_consult_minutes, d.schedule_days, d.schedule_from, d.schedule_to,
                 d.is_available, d.leave_status,
-                COALESCE(d.availability_hours, array_to_string(d.schedule_days, ', ') || ' · ' || d.schedule_from || ' - ' || d.schedule_to, 'Mon-Sat · 09:00 - 17:00') AS availability_hours,
+                COALESCE(array_to_string(d.schedule_days, ', ') || ' · ' || d.schedule_from || ' - ' || d.schedule_to, 'Mon-Sat · 09:00 - 17:00') AS availability_hours,
                 d.room, d.daily_token_limit, COALESCE(c.last_number, 0)::int AS tokens_issued,
                 GREATEST(d.daily_token_limit - COALESCE(c.last_number, 0), 0)::int AS tokens_left,
                 $2::date::text AS availability_date,

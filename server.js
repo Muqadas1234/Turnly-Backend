@@ -29,7 +29,7 @@ app.disable('x-powered-by');
 
 // middleware
 app.use(cors());
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '16mb' }));
 
 // api routes
 app.use('/api/auth', authRoutes);

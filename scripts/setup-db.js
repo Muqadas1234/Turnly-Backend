@@ -51,6 +51,14 @@ const setupDatabase = async () => {
                 manager_email           VARCHAR(150),
                 manager_phone           VARCHAR(30),
                 manager_designation     VARCHAR(100),
+                manager_cnic_front_data BYTEA,
+                manager_cnic_front_name VARCHAR(255),
+                manager_cnic_front_size VARCHAR(50),
+                manager_cnic_front_type VARCHAR(50),
+                manager_cnic_back_data  BYTEA,
+                manager_cnic_back_name  VARCHAR(255),
+                manager_cnic_back_size  VARCHAR(50),
+                manager_cnic_back_type  VARCHAR(50),
                 license_doc_name        VARCHAR(255),
                 license_doc_size        VARCHAR(50),
                 license_doc_url         TEXT,
@@ -61,9 +69,35 @@ const setupDatabase = async () => {
                 suspension_reason       TEXT,
                 latitude                DECIMAL(10, 8),
                 longitude               DECIMAL(11, 8),
+                logo_data               BYTEA,
+                logo_name               VARCHAR(255),
+                document_data           BYTEA,
+                document_name           VARCHAR(255),
+                document_type           VARCHAR(100),
+                certificate_data        BYTEA,
+                certificate_data_type   VARCHAR(100),
                 created_at              TIMESTAMP DEFAULT NOW(),
                 updated_at              TIMESTAMP DEFAULT NOW()
             );
+        `);
+
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS admin_audit_log (
+                id              BIGSERIAL PRIMARY KEY,
+                admin_user_id   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                action          VARCHAR(60) NOT NULL,
+                resource_type   VARCHAR(50) NOT NULL,
+                resource_id     INTEGER,
+                details         JSONB NOT NULL DEFAULT '{}'::jsonb,
+                created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+        `);
+
+        await pool.query(`
+            CREATE INDEX IF NOT EXISTS admin_audit_log_created_idx
+                ON admin_audit_log (created_at DESC);
+            CREATE INDEX IF NOT EXISTS admin_audit_log_resource_idx
+                ON admin_audit_log (resource_type, resource_id);
         `);
 
         // Safe column additions for existing databases
@@ -75,6 +109,21 @@ const setupDatabase = async () => {
                 ADD COLUMN IF NOT EXISTS manager_email VARCHAR(150),
                 ADD COLUMN IF NOT EXISTS manager_phone VARCHAR(30),
                 ADD COLUMN IF NOT EXISTS manager_designation VARCHAR(100),
+                ADD COLUMN IF NOT EXISTS manager_cnic_front_data BYTEA,
+                ADD COLUMN IF NOT EXISTS manager_cnic_front_name VARCHAR(255),
+                ADD COLUMN IF NOT EXISTS manager_cnic_front_size VARCHAR(50),
+                ADD COLUMN IF NOT EXISTS manager_cnic_front_type VARCHAR(50),
+                ADD COLUMN IF NOT EXISTS manager_cnic_back_data BYTEA,
+                ADD COLUMN IF NOT EXISTS manager_cnic_back_name VARCHAR(255),
+                ADD COLUMN IF NOT EXISTS manager_cnic_back_size VARCHAR(50),
+                ADD COLUMN IF NOT EXISTS manager_cnic_back_type VARCHAR(50),
+                ADD COLUMN IF NOT EXISTS logo_data BYTEA,
+                ADD COLUMN IF NOT EXISTS logo_name VARCHAR(255),
+                ADD COLUMN IF NOT EXISTS document_data BYTEA,
+                ADD COLUMN IF NOT EXISTS document_name VARCHAR(255),
+                ADD COLUMN IF NOT EXISTS document_type VARCHAR(100),
+                ADD COLUMN IF NOT EXISTS certificate_data BYTEA,
+                ADD COLUMN IF NOT EXISTS certificate_data_type VARCHAR(100),
                 ADD COLUMN IF NOT EXISTS license_doc_name VARCHAR(255),
                 ADD COLUMN IF NOT EXISTS license_doc_size VARCHAR(50),
                 ADD COLUMN IF NOT EXISTS license_doc_url TEXT,

@@ -9,10 +9,13 @@ const requireRole = (...roles) => (req, res, next) => {
     next();
 };
 
-// Loads the logged-in manager's own hospital into req.hospital (any status)
+// Loads the logged-in manager's (or receptionist's) own hospital into req.hospital (any status)
 const managerHospital = h(async (req, res, next) => {
-    const { rows } = await pool.query('SELECT * FROM hospitals WHERE manager_id = $1 LIMIT 1', [req.userId]);
-    if (!rows[0]) throw new AppError(404, 'You have not registered a hospital yet', 'NO_HOSPITAL');
+    const query = req.userRole === 'receptionist'
+        ? 'SELECT h.* FROM hospitals h JOIN users u ON u.hospital_id = h.id WHERE u.id = $1 LIMIT 1'
+        : 'SELECT * FROM hospitals WHERE manager_id = $1 LIMIT 1';
+    const { rows } = await pool.query(query, [req.userId]);
+    if (!rows[0]) throw new AppError(404, 'No hospital associated with this account', 'NO_HOSPITAL');
     req.hospital = rows[0];
     next();
 });

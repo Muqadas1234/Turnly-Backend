@@ -121,6 +121,7 @@ async function getOverview(hospitalId, doctorId, date) {
         [doctorId, date]
     );
     const count = (s) => rows.filter((t) => t.status === s).length;
+    const serving = rows.find((t) => t.status === 'serving') || null;
     return {
         doctor_id: doctorId,
         doctor_name: doctor.name,
@@ -132,8 +133,10 @@ async function getOverview(hospitalId, doctorId, date) {
         schedule_days: doctor.schedule_days,
         date,
         avg_consult_minutes: doctor.avg_consult_minutes,
-        now_serving: rows.find((t) => t.status === 'serving') || null,
+        serving,
+        now_serving: serving,
         waiting: sortWaiting(rows.filter((t) => t.status === 'waiting')),
+        done: rows.filter((t) => t.status === 'done'),
         skipped: rows.filter((t) => t.status === 'skipped'),
         counts: { total: rows.length, waiting: count('waiting'), serving: count('serving'), done: count('done'), skipped: count('skipped'), cancelled: count('cancelled') },
     };
@@ -250,4 +253,39 @@ async function managerCancel(hospitalId, tokenId) {
     return full;
 }
 
-module.exports = { TOKEN_JOIN, getToken, emitTokenUpdate, refreshQueue, getOverview, callNext, complete, completeCurrent, skip, recall, setPriority, managerCancel };
+async function issueWalkIn(hospitalId, doctorId, userId, date, { patient_name, patient_phone, age, gender, problem }) {
+    const doc = await pool.query('SELECT id, department_id FROM doctors WHERE id = $1 AND hospital_id = $2', [doctorId, hospitalId]);
+    if (!doc.rows[0]) throw new AppError(404, 'Doctor not found in your hospital');
+    const name = (patient_name || '').trim();
+    if (!name) throw new AppError(400, 'Patient name is required');
+
+    const { rows: numRows } = await pool.query(
+        'SELECT COALESCE(MAX(token_number), 0) + 1 AS next_num FROM tokens WHERE doctor_id = $1 AND booking_date = $2::date',
+        [doctorId, date]
+    );
+    const tokenNumber = numRows[0].next_num;
+    const { rows } = await pool.query(
+        `INSERT INTO tokens (
+            patient_id, hospital_id, doctor_id, department_id, token_number,
+            booking_date, status, patient_name, patient_phone, patient_age, patient_gender, problem_description
+         ) VALUES ($1, $2, $3, $4, $5, $6::date, 'waiting', $7, $8, $9, $10, $11)
+         RETURNING id`,
+        [
+            userId,
+            hospitalId,
+            doctorId,
+            doc.rows[0].department_id,
+            tokenNumber,
+            date,
+            name,
+            (patient_phone || '').trim() || null,
+            age ? Number(age) : null,
+            (gender || '').trim() || null,
+            (problem || '').trim() || 'Walk-in',
+        ]
+    );
+    await refreshQueue(doctorId, date);
+    return getToken(rows[0].id);
+}
+
+module.exports = { TOKEN_JOIN, getToken, emitTokenUpdate, refreshQueue, getOverview, callNext, complete, completeCurrent, skip, recall, setPriority, managerCancel, issueWalkIn };

@@ -2,7 +2,18 @@
 const pool = require('../config/db');
 const { notifyUser } = require('../services/notify');
 const { HOSPITAL_MESSAGES } = require('./admin.controller');
+const { decodeManagerCnicImage } = require('../utils/manager-cnic');
 
+const HOSPITAL_RESPONSE_COLUMNS = `
+    id, name, hospital_type, address, city, phone, email, opd_timings, logo_url,
+    status, manager_id, manager_name, manager_email, manager_phone, manager_designation,
+    license_doc_name, license_doc_size, license_doc_url,
+    certificate_doc_name, certificate_doc_size, certificate_doc_url,
+    logo_name, document_name, document_type, certificate_data_type,
+    manager_cnic_front_name, manager_cnic_front_size, manager_cnic_front_type,
+    manager_cnic_back_name, manager_cnic_back_size, manager_cnic_back_type,
+    rejection_reason, suspension_reason, created_at, updated_at
+`;
 // Register a hospital for the authenticated manager.
 const registerHospital = async (req, res) => {
     try {
@@ -35,6 +46,14 @@ const registerHospital = async (req, res) => {
             // Hospital logo (file 3) stored in logo_data column
             logo_base64,
             logo_name,
+            manager_cnic_front_base64,
+            manager_cnic_front_name,
+            manager_cnic_front_size,
+            manager_cnic_front_type,
+            manager_cnic_back_base64,
+            manager_cnic_back_name,
+            manager_cnic_back_size,
+            manager_cnic_back_type,
         } = req.body;
 
         // Required fields validation
@@ -73,6 +92,12 @@ const registerHospital = async (req, res) => {
         const logoBuffer = logo_base64 ? Buffer.from(logo_base64, 'base64') : null;
         const docBuffer = document_base64 ? Buffer.from(document_base64, 'base64') : null;
         const certBuffer = certificate_base64 ? Buffer.from(certificate_base64, 'base64') : null;
+        const managerCnicFrontBuffer = decodeManagerCnicImage(
+            manager_cnic_front_base64, manager_cnic_front_type, 'CNIC front',
+        );
+        const managerCnicBackBuffer = decodeManagerCnicImage(
+            manager_cnic_back_base64, manager_cnic_back_type, 'CNIC back',
+        );
 
         const inserted = await pool.query(
             `INSERT INTO hospitals (
@@ -102,16 +127,25 @@ const registerHospital = async (req, res) => {
                 document_name,
                 document_type,
                 certificate_data,
-                certificate_data_type
+                certificate_data_type,
+                manager_cnic_front_data,
+                manager_cnic_front_name,
+                manager_cnic_front_size,
+                manager_cnic_front_type,
+                manager_cnic_back_data,
+                manager_cnic_back_name,
+                manager_cnic_back_size,
+                manager_cnic_back_type
             )
             VALUES (
                 $1, $2, $3, $4, $5, $6, $7, $8,
                 'pending',
                 $9,
                 $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-                $20, $21, $22, $23, $24, $25, $26
+                $20, $21, $22, $23, $24, $25, $26,
+                $27, $28, $29, $30, $31, $32, $33, $34
             )
-            RETURNING *`,
+            RETURNING ${HOSPITAL_RESPONSE_COLUMNS}`,
             [
                 name,
                 hospital_type || 'Private',
@@ -139,6 +173,14 @@ const registerHospital = async (req, res) => {
                 document_type || 'application/pdf',
                 certBuffer,
                 certificate_data_type || 'application/pdf',
+                managerCnicFrontBuffer,
+                managerCnicFrontBuffer ? manager_cnic_front_name || null : null,
+                managerCnicFrontBuffer ? manager_cnic_front_size || null : null,
+                managerCnicFrontBuffer ? manager_cnic_front_type : null,
+                managerCnicBackBuffer,
+                managerCnicBackBuffer ? manager_cnic_back_name || null : null,
+                managerCnicBackBuffer ? manager_cnic_back_size || null : null,
+                managerCnicBackBuffer ? manager_cnic_back_type : null,
             ]
         );
 
@@ -151,6 +193,9 @@ const registerHospital = async (req, res) => {
         });
 
     } catch (error) {
+        if (error.statusCode === 400) {
+            return res.status(400).json({ success: false, message: error.message });
+        }
         console.error('Register hospital error:', error);
 
         return res.status(500).json({
@@ -214,11 +259,25 @@ async function resubmitHospital(req, res) {
             certificate_data_type,
             logo_base64,
             logo_name,
+            manager_cnic_front_base64,
+            manager_cnic_front_name,
+            manager_cnic_front_size,
+            manager_cnic_front_type,
+            manager_cnic_back_base64,
+            manager_cnic_back_name,
+            manager_cnic_back_size,
+            manager_cnic_back_type,
         } = req.body;
 
         const logoBuffer = logo_base64 ? Buffer.from(logo_base64, 'base64') : null;
         const docBuffer = document_base64 ? Buffer.from(document_base64, 'base64') : null;
         const certBuffer = certificate_base64 ? Buffer.from(certificate_base64, 'base64') : null;
+        const managerCnicFrontBuffer = decodeManagerCnicImage(
+            manager_cnic_front_base64, manager_cnic_front_type, 'CNIC front',
+        );
+        const managerCnicBackBuffer = decodeManagerCnicImage(
+            manager_cnic_back_base64, manager_cnic_back_type, 'CNIC back',
+        );
 
         const updated = await pool.query(
             `UPDATE hospitals
@@ -247,11 +306,19 @@ async function resubmitHospital(req, res) {
                  document_type = COALESCE($23, document_type),
                  certificate_data = COALESCE($24, certificate_data),
                  certificate_data_type = COALESCE($25, certificate_data_type),
+                 manager_cnic_front_data = COALESCE($27, manager_cnic_front_data),
+                 manager_cnic_front_name = CASE WHEN $27 IS NOT NULL THEN $28 ELSE manager_cnic_front_name END,
+                 manager_cnic_front_size = CASE WHEN $27 IS NOT NULL THEN $29 ELSE manager_cnic_front_size END,
+                 manager_cnic_front_type = CASE WHEN $27 IS NOT NULL THEN $30 ELSE manager_cnic_front_type END,
+                 manager_cnic_back_data = COALESCE($31, manager_cnic_back_data),
+                 manager_cnic_back_name = CASE WHEN $31 IS NOT NULL THEN $32 ELSE manager_cnic_back_name END,
+                 manager_cnic_back_size = CASE WHEN $31 IS NOT NULL THEN $33 ELSE manager_cnic_back_size END,
+                 manager_cnic_back_type = CASE WHEN $31 IS NOT NULL THEN $34 ELSE manager_cnic_back_type END,
                  status = 'pending',
                  rejection_reason = NULL,
                  updated_at = NOW()
              WHERE id = $26
-             RETURNING *`,
+             RETURNING ${HOSPITAL_RESPONSE_COLUMNS}`,
             [
                 name ?? current.name,
                 hospital_type ?? current.hospital_type,
@@ -279,6 +346,14 @@ async function resubmitHospital(req, res) {
                 certBuffer,
                 certificate_data_type ?? current.certificate_data_type,
                 current.id,
+                managerCnicFrontBuffer,
+                managerCnicFrontBuffer ? manager_cnic_front_name || null : null,
+                managerCnicFrontBuffer ? manager_cnic_front_size || null : null,
+                managerCnicFrontBuffer ? manager_cnic_front_type : null,
+                managerCnicBackBuffer,
+                managerCnicBackBuffer ? manager_cnic_back_name || null : null,
+                managerCnicBackBuffer ? manager_cnic_back_size || null : null,
+                managerCnicBackBuffer ? manager_cnic_back_type : null,
             ]
         );
 
@@ -289,6 +364,9 @@ async function resubmitHospital(req, res) {
         });
 
     } catch (error) {
+        if (error.statusCode === 400) {
+            return res.status(400).json({ success: false, message: error.message });
+        }
         console.error('Resubmit hospital error:', error);
 
         return res.status(500).json({
@@ -305,7 +383,8 @@ const getMyHospital = async (req, res) => {
         const managerId = req.userId;
 
         const result = await pool.query(
-            'SELECT * FROM hospitals WHERE manager_id = $1 LIMIT 1',
+            `SELECT ${HOSPITAL_RESPONSE_COLUMNS}
+             FROM hospitals WHERE manager_id = $1 LIMIT 1`,
             [managerId]
         );
 
@@ -353,13 +432,27 @@ const updateHospitalStatus = async (req, res) => {
         }
 
         const result = await pool.query(
-            `UPDATE hospitals
-             SET status = $1,
-                 rejection_reason = $2,
-                 suspension_reason = $3,
-                 updated_at = NOW()
-             WHERE id = $4
-             RETURNING *`,
+            `WITH updated AS (
+                UPDATE hospitals
+                SET status = $1,
+                    rejection_reason = $2,
+                    suspension_reason = $3,
+                    updated_at = NOW()
+                WHERE id = $4
+                RETURNING ${HOSPITAL_RESPONSE_COLUMNS}
+             ),
+             logged AS (
+                INSERT INTO admin_audit_log
+                    (admin_user_id, action, resource_type, resource_id, details)
+                SELECT $5, 'hospital.status_updated', 'hospital', id,
+                       jsonb_build_object(
+                           'hospital_name', name,
+                           'status', status,
+                           'reason', COALESCE(rejection_reason, suspension_reason)
+                       )
+                FROM updated
+             )
+             SELECT * FROM updated`,
             [
                 status,
                 status === 'rejected'
@@ -369,6 +462,7 @@ const updateHospitalStatus = async (req, res) => {
                     ? (suspension_reason || 'Temporarily suspended by Turnly admin.')
                     : null,
                 id,
+                req.userId,
             ]
         );
 

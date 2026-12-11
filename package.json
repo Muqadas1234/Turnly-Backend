@@ -8,7 +8,7 @@
     "setup-db": "node scripts/setup-db.js",
     "seed": "node scripts/seed-demo.js",
     "create-admin": "node scripts/create-admin.js",
-    "test": "node --test tests/queue.test.js tests/dates.test.js"
+    "test": "node --test tests/queue.test.js tests/dates.test.js tests/manager-cnic.test.js"
   },
   "keywords": [],
   "author": "",
